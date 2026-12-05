@@ -2,6 +2,7 @@
 
 import argparse
 from functools import lru_cache
+from importlib import import_module
 import json
 from pathlib import Path
 
@@ -103,7 +104,34 @@ def all_centers_changes(split, out):
 
 
 @torch.inference_mode()
-def run(split, device, all_centers, manifest=None, output=OUT):
+def published_student(release, family, config_name, device):
+    from safetensors.torch import load_file
+
+    info = json.loads((release / "release.json").read_text())["components"][family]
+    if info["state"] != "raw final" or info["epoch"] != 50:
+        raise ValueError(f"Unexpected released student state for {family}")
+    shard = release / info["file"]
+    expected = json.loads((release / "inventory.json").read_text())[info["file"]][
+        "sha256"
+    ]
+    if digest(shard) != expected:
+        raise ValueError(f"Incorrect released shard for {family}")
+    cfg = import_module(f"skp.configs.{config_name}").cfg.__deepcopy__()
+    cfg.pretrained = False
+    model = import_module(f"skp.models.{cfg.model}").Net(cfg)
+    prefix = f"students.{family}."
+    state = {k.removeprefix(prefix): v for k, v in load_file(shard).items()}
+    model.load_state_dict(state, strict=True)
+    return (
+        model.eval().to(device),
+        cfg,
+        dict(checkpoint_sha256=info["source_checkpoint_sha256"], shard_sha256=expected),
+    )
+
+
+def run(split, device, all_centers, manifest=None, output=OUT, release=None):
+    if release is not None and manifest is None:
+        raise ValueError("Pass the complete local evaluation manifest with --release")
     torch.set_num_threads(2)
     cv2.setNumThreads(0)
     torch.cuda.set_device(device)
@@ -115,18 +143,21 @@ def run(split, device, all_centers, manifest=None, output=OUT):
     models, configs, provenance = {}, {}, {}
     for family in CONFIGS:
         name = f"rsna_ich_{family}_rect576_aux_v7"
-        [sidecar] = (ROOT / "experiments" / name).glob(
-            "*/validation_predictions_final.json"
-        )
-        info = json.loads(sidecar.read_text())
-        assert (
-            info["config"] == name
-            and info["role"] == "final"
-            and info["prediction_weights"] == "raw"
-        )
-        assert info["completed_epochs"] == 50 and info["global_step"] > 0
-        assert digest(info["checkpoint"]) == info["checkpoint_sha256"]
-        m, cfg = load_model(name, Path(info["checkpoint"]), device)
+        if release is not None:
+            m, cfg, info = published_student(release, family, name, device)
+        else:
+            [sidecar] = (ROOT / "experiments" / name).glob(
+                "*/validation_predictions_final.json"
+            )
+            info = json.loads(sidecar.read_text())
+            assert (
+                info["config"] == name
+                and info["role"] == "final"
+                and info["prediction_weights"] == "raw"
+            )
+            assert info["completed_epochs"] == 50 and info["global_step"] > 0
+            assert digest(info["checkpoint"]) == info["checkpoint_sha256"]
+            m, cfg = load_model(name, Path(info["checkpoint"]), device)
         assert (
             len(m.decoder) == 5
             and m.segmentation_head.out_channels == 1
@@ -143,8 +174,9 @@ def run(split, device, all_centers, manifest=None, output=OUT):
         provenance[family] = info
     cfg = configs["convnext"]
     data = RectDataset(cfg, split)
-    donors = pd.read_parquet(WORK / "donors.parquet", columns=["patient_id"])
-    assert set(data.df.patient_id).isdisjoint(donors.patient_id)
+    if release is None:
+        donors = pd.read_parquet(WORK / "donors.parquet", columns=["patient_id"])
+        assert set(data.df.patient_id).isdisjoint(donors.patient_id)
     assert set(data.df.split) == {split} and data.df.slice_path.is_unique
     ds = Triplets(data)
     checked = verify_inputs(data, ds, configs["maxxvitv2"], split)
@@ -204,7 +236,7 @@ def run(split, device, all_centers, manifest=None, output=OUT):
         slices=len(df),
         split_sha256=digest(annotations),
         crop_sha256=digest(cfg.head_crop_manifest),
-        donor_sha256=digest(WORK / "donors.parquet"),
+        donor_sha256=digest(WORK / "donors.parquet") if release is None else None,
         manifest_sha256=digest(out / "slices.parquet"),
         logits_sha256=digest(out / "slice_logits.npz"),
     )
@@ -219,5 +251,10 @@ if __name__ == "__main__":
     source.add_argument("--all-centers-changes", action="store_true")
     source.add_argument("--manifest", type=Path, help="Complete evaluation split CSV")
     p.add_argument("--output", type=Path, default=OUT)
+    p.add_argument(
+        "--release",
+        type=Path,
+        help="Downloaded Crop576 HF snapshot for evaluation without retraining",
+    )
     a = p.parse_args()
-    run(a.split, a.device, a.all_centers_changes, a.manifest, a.output)
+    run(a.split, a.device, a.all_centers_changes, a.manifest, a.output, a.release)

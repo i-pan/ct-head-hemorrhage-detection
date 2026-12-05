@@ -1,0 +1,18 @@
+{
+  "training": {
+    "rows": 709361,
+    "sha256": "32b6201fd9e36894f994af27d4d980099853632b302d9fdb2eed51f12589ee39"
+  },
+  "heldout": {
+    "rows": 80567,
+    "sha256": "ab9d2b5175add3977ea7a2a5e89efa36eacb0fd24c4890e7c97bb99a9834d5db"
+  },
+  "donors": {
+    "rows": 6404,
+    "sha256": "bfd4da3edcfd1a5194b082bbcb7835ace4ccee2a5e4994b99d2d418c8f34defd"
+  },
+  "crops": {
+    "rows": 752802,
+    "sha256": "2bd8f3ec67167ffd66a10f270397c8911b32d620dc17d38a26a358c27472e9c6"
+  }
+}

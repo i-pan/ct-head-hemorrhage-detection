@@ -74,7 +74,7 @@ def identity(batch):
 
 
 @torch.inference_mode()
-def infer(frame, model, root, workers):
+def infer(frame, model, root, workers, *, pad_to_256=False):
     data = Series(frame, root)
     loader = DataLoader(data, batch_size=4, collate_fn=identity, num_workers=workers)
     result = []
@@ -82,8 +82,13 @@ def infer(frame, model, root, workers):
         inputs = torch.from_numpy(
             np.concatenate([item[3] for item in batch])[:, None]
         ).cuda()
+        count = len(inputs)
+        if pad_to_256 and count < 256:
+            padded = inputs.new_zeros((256, *inputs.shape[1:]))
+            padded[:count] = inputs
+            inputs = padded
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            predictions = corners(predict_xywh(model, inputs)).cpu().numpy()
+            predictions = corners(predict_xywh(model, inputs))[:count].cpu().numpy()
         for (sid, indices, sizes, images), pred in zip(
             batch,
             np.split(predictions, np.cumsum([len(item[3]) for item in batch])[:-1]),

@@ -4,26 +4,46 @@ The trained release includes a series cropper and the final joint classification
 
 ## Prepare the inputs
 
-Download the original 16-bit RSNA PNG archive, slice labels and rescale values, and the BHSD labeled NIfTI archive. Follow the access terms of each source. Extract the RSNA archive with its original image paths. The HF model download provides the versioned curation ledgers and three compact tables in `reproduction/`. They record the pre-curation splits and out-of-fold crop coordinates, BHSD plane matches and orientation, and anatomy-eligible centers restored for evaluation. These tables let you use the same coordinates without training the five historical croppers. No source CT pixels are distributed with the model. [Prepared RSNA images](https://huggingface.co/datasets/ianpan/rsna-intracranial-hemorrhage-16bit-png) · [BHSD](https://huggingface.co/datasets/Wendy-Fly/BHSD)
+Obtain the 2019 RSNA training DICOMs, the corresponding 16-bit PNG export with `slice_labels.csv` and `rescale_values.csv`, the 192 labeled BHSD CT/mask pairs, and the 2026 RSNA segmentation release. For the last source, use the directory containing `ID_mapping.csv`, `volumes/` and `masks/`. The DICOM reader accepts both the original flat training directory and a patient/study/series tree. [RSNA 2019](https://www.kaggle.com/competitions/rsna-intracranial-hemorrhage-detection/data) · [Prepared PNGs](https://huggingface.co/datasets/ianpan/rsna-intracranial-hemorrhage-16bit-png) · [BHSD](https://huggingface.co/datasets/Wendy-Fly/BHSD) · [RSNA 2026 access](https://doi.org/10.1148/dataset.msich.2026)
 
-Set the first three paths to your downloads. Use fresh output directories.
+From the repository root, set the source paths for your machine and use a fresh output directory. For a retry with the same inputs, rerun the preparation command to reuse its completed local Parquet stages. Use a new directory if any source or revision changes. This pass reads every native slice, runs TotalClassifier on all series, and runs the corresponding cropper for each patient. It requires a CUDA GPU with BF16 support.
 
 ```bash
 export ICH_RSNA_ROOT=/data/rsna16
+export RSNA_DICOMS=/data/rsna2019/stage_2_train
 export BHSD_SOURCE=/data/bhsd/label_192
-export CROP576_RELEASE=/data/ct-head-hemorrhage-detection-crop576
+export RSNA_2026=/data/rsna2026/intracerebral-hemorrhage-multiclass-segmentation
 
 uv sync --group train --group medical
+uv pip install --python .venv/bin/python "transformers==4.57.6" pyarrow
+export CROP576_RELEASE="$(.venv/bin/python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("ianpan/ct-head-hemorrhage-detection-crop576"))')"
 .venv/bin/python scripts/prepare_bhsd_inputs.py --source "$BHSD_SOURCE" --output data/bhsd_source
 .venv/bin/python scripts/prepare_bhsd_segmentation.py --bhsd-root "$PWD/data/bhsd_source" --output-dir "$PWD/data/bhsd"
-.venv/bin/python scripts/prepare_ich_rect_replay.py --release "$CROP576_RELEASE" --labels "$ICH_RSNA_ROOT/slice_labels.csv" --output data/crop576
+export ICH_BHSD_MANIFEST="$PWD/data/bhsd/bhsd_segmentation_slices.csv"
+.venv/bin/python scripts/prepare_crop576_sources.py --png "$ICH_RSNA_ROOT" --dicoms "$RSNA_DICOMS" --masks "$RSNA_2026" --bhsd "$PWD/data/bhsd_source/label_192" --bhsd-manifest "$ICH_BHSD_MANIFEST" --release "$CROP576_RELEASE" --output data/crop576
 export ICH_SPLITS="$PWD/data/crop576/rsna_ich_fixed_val_v7.csv"
 export ICH_HEAD_CROP_MANIFEST="$PWD/data/crop576/rsna_ich_head_crop_oof.parquet"
-export ICH_BHSD_MANIFEST="$PWD/data/bhsd/bhsd_segmentation_slices.csv"
-export ICH_BHSD_PLANES="$CROP576_RELEASE/reproduction/bhsd_planes.parquet"
+export ICH_BHSD_PLANES="$PWD/data/crop576/bhsd_planes.parquet"
+.venv/bin/python scripts/verify_crop576_manifests.py data/crop576
 ```
 
+The preparation reconstructs the original patient assignments, interleaved stack decisions, exact-HU duplicate groups, and anatomy-filtered centers. It matches BHSD by native HU and orientation and projects the 2026 categorical masks to native slice geometry. The resulting reconciliation file records the original labels, alternate evidence and training targets. The historical reference is 1,202 changed training slices, 6,404 BHSD plane matches, and 46,259 matched teacher-disjoint test slices after scoring. Crop coordinates are regenerated from the frozen fold-specific models. The verifier compares normalized row-content digests with the historical assignments, targets, donor matches, and crop coordinates. Differences in GPU kernels or batch composition can change rounding at a crop edge. It reports each comparison separately.
+
 The fixed V7 manifest has 709,361 rows, including the excluded BHSD partition. It preserves the six original binary targets for sampling and evaluation. Only training loss uses the reconciled targets. Crops cover all 752,802 original slices so that BHSD donors and restored held-out centers have coordinates. The cropper fits one fixed box per series. Training series use patient-held-out predictions, while validation and test use the deployed fold-0 cropper.
+
+## Dataset QC
+
+| Stage | Data decisions |
+|---|---|
+| Cropper | Fit five patient folds using undilated per-slice body-box targets. Crop-target quality exclusions applied only during cropper fitting. |
+| Native classifier context | Separate overlapping acquisitions and rebuild previous/next links within each stack. Training can drop an all-negative overlapping stack alongside a positive stack. |
+| Classifier split | Keep one copy of each completely duplicate series and remove the additional training copy that overlaps validation. |
+| Centers and neighbors | Remove four blank planes and one copy of each of three remaining within-series repeats. |
+| Training and anatomy | V7 applies the TotalClassifier brain ≥ 0.22 / superior skull ≥ 0.40 interval to centers and neighbors. Reconciled soft targets affect training loss. Sampling keeps original RSNA binary labels. |
+| Teachers and students | BHSD donor fitting excluded the nine patients overlapping V7 validation or test. The 15 final teachers supplied soft masks to the three students. [Training procedure](#train-the-classifiers-teachers-and-joint-students) |
+| Reported test results | Include every anatomy-eligible stack, retain original RSNA targets, and restrict the comparison to 1,410 series disjoint from both teacher cohorts. [Evaluation and manifest hashes](../release/ich_crop576/evaluation.json) |
+
+The 2026 masks supplied votes for intraparenchymal and intraventricular blood. Perihematomal edema was ignored. A training slice with a source disagreement received a target of 0.5 for that class. All retained series preserved the maxima of their original six binary labels after the anatomy exclusions.
 
 ## Train the classifiers, teachers and joint students
 
@@ -48,13 +68,13 @@ Each teacher starts from its family's final stage-one encoder. The teacher manif
 
 ## Evaluate classification
 
-Use the complete evaluation manifest for both splits. It retains all anatomy-eligible acquisition stacks, including those removed from training based on their labels. This matters for deployment. Restricting evaluation to the curated training-style stacks changes its denominator.
+To reproduce the published metrics directly, run the following after input preparation. The command loads the three published students from the HF snapshot. To evaluate your own retrained students, omit `--release "$CROP576_RELEASE"`. Use the complete evaluation manifest for both splits. It retains all anatomy-eligible acquisition stacks, including those removed from training based on their labels. This matters for deployment. Restricting evaluation to the curated training-style stacks changes its denominator.
 
 ```bash
 manifest="$PWD/data/crop576/rsna_ich_v7_all_centers.csv"
 predictions="$PWD/diagnostics/crop576_replay"
 for split in val test; do
-  .venv/bin/python scripts/predict_ich_rect_ensemble.py "$split" cuda:0 --manifest "$manifest" --output "$predictions"
+  .venv/bin/python scripts/predict_ich_rect_ensemble.py "$split" cuda:0 --release "$CROP576_RELEASE" --manifest "$manifest" --output "$predictions"
 done
 .venv/bin/python scripts/score_ich_rect_replay.py --predictions "$predictions" --manifest "$manifest" --bhsd-manifest "$ICH_BHSD_MANIFEST" --output "$predictions/metrics.json"
 ```
