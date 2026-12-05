@@ -16,7 +16,7 @@ export RSNA_2026=/data/rsna2026/intracerebral-hemorrhage-multiclass-segmentation
 
 uv sync --group train --group medical
 uv pip install --python .venv/bin/python "transformers==4.57.6" pyarrow
-export CROP576_RELEASE="$(.venv/bin/python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("ianpan/ct-head-hemorrhage-detection-crop576"))')"
+export CROP576_RELEASE="$(.venv/bin/python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("ianpan/ct-head-hemorrhage-detection-crop576", revision="c2bfd98b262c6894af4c37b076641af3901746c6"))')"
 .venv/bin/python scripts/prepare_bhsd_inputs.py --source "$BHSD_SOURCE" --output data/bhsd_source
 .venv/bin/python scripts/prepare_bhsd_segmentation.py --bhsd-root "$PWD/data/bhsd_source" --output-dir "$PWD/data/bhsd"
 export ICH_BHSD_MANIFEST="$PWD/data/bhsd/bhsd_segmentation_slices.csv"
@@ -28,6 +28,8 @@ export ICH_BHSD_PLANES="$PWD/data/crop576/bhsd_planes.parquet"
 ```
 
 The preparation reconstructs the original patient assignments, interleaved stack decisions, exact-HU duplicate groups, and anatomy-filtered centers. It matches BHSD by native HU and orientation and projects the 2026 categorical masks to native slice geometry. The resulting reconciliation file records the original labels, alternate evidence and training targets. The historical reference is 1,202 changed training slices, 6,404 BHSD plane matches, and 46,259 matched teacher-disjoint test slices after scoring. Crop coordinates are regenerated from the frozen fold-specific models. The verifier compares normalized row-content digests with the historical assignments, targets, donor matches, and crop coordinates. Differences in GPU kernels or batch composition can change rounding at a crop edge. It reports each comparison separately.
+
+Against the historical run, the reconstruction matched all 709,361 V7 rows and six training targets, all 80,567 held-out centers, and all 6,404 BHSD correspondences. The mask alignment rerun from the 2026 source matched all 12,167 retained records. These checks used the archived native header and anatomy evidence for the full cohort. Independent DICOM, PNG and anatomy inference matched on 181 planes across five series. In a separate 128-series held-out sample, 116 regenerated crop boxes were identical, ten differed by one native pixel on the most displaced edge, and two differed by two pixels. The crop digest checks exact coordinates and will flag these differences. With the historical crop coordinates, the HF weights reproduced all three students’ logits exactly on a 59-slice test.
 
 The fixed V7 manifest has 709,361 rows, including the excluded BHSD partition. It preserves the six original binary targets for sampling and evaluation. Only training loss uses the reconciled targets. Crops cover all 752,802 original slices so that BHSD donors and restored held-out centers have coordinates. The cropper fits one fixed box per series. Training series use patient-held-out predictions, while validation and test use the deployed fold-0 cropper.
 

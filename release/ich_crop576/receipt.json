@@ -1,0 +1,15 @@
+{
+  "repo": "ianpan/ct-head-hemorrhage-detection-crop576",
+  "revision": "c2bfd98b262c6894af4c37b076641af3901746c6",
+  "public": true,
+  "files": 26,
+  "slice_count": 35,
+  "retained": 33,
+  "max_slice_delta": 0.0,
+  "max_series_delta": 0.0,
+  "source_revision": "84638e014914b298632b566ef6ab04042331f87d",
+  "payload_bytes": 392287157,
+  "inventory_sha256": "5064b41b78547472e073da22fa775c0330b013cdad2c731c7bf485762201b95e",
+  "weight_license": "Apache-2.0",
+  "verification": "Anonymous pinned snapshot download, SHA-256 verification of all payload files, strict Transformers load and complete DICOM prediction against the offline reference."
+}
