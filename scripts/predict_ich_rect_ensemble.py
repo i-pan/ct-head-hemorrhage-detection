@@ -103,7 +103,6 @@ def all_centers_changes(split, out):
     return path
 
 
-@torch.inference_mode()
 def published_student(release, family, config_name, device):
     from safetensors.torch import load_file
 
@@ -129,6 +128,7 @@ def published_student(release, family, config_name, device):
     )
 
 
+@torch.inference_mode()
 def run(split, device, all_centers, manifest=None, output=OUT, release=None):
     if release is not None and manifest is None:
         raise ValueError("Pass the complete local evaluation manifest with --release")
