@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import textwrap
 
+import torch
 from safetensors.torch import load_file, save_file
 
 HERE = Path(__file__).resolve().parent
@@ -121,7 +121,7 @@ def runtime(dest):
     (dest / "series.py").write_text("\n\n".join(parts).replace("ich_head_crop.", ""))
 
 
-def prepare(weights, output):
+def prepare(weights, output, cropper_run):
     if output.exists():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -129,14 +129,6 @@ def prepare(weights, output):
         dest = Path(tmp) / "candidate"
         (dest / "weights").mkdir(parents=True)
         runtime(dest)
-        subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/export_ich_rect_replay_metadata.py"),
-                str(dest / "reproduction"),
-            ],
-            check=True,
-        )
         source = json.loads((weights / "release.json").read_text())
         evidence = json.loads((HERE / "evaluation.json").read_text())
         expected = dict(
@@ -190,7 +182,6 @@ def prepare(weights, output):
             "NOTICE.md",
             "evaluation.json",
             "REPRODUCTION.md",
-            "DATA_QC.md",
         ):
             shutil.copyfile(
                 HERE / "hf" / name if (HERE / "hf" / name).exists() else HERE / name,
@@ -202,25 +193,22 @@ def prepare(weights, output):
             (ROOT / "release/ich_alt/LICENSE-weights", "LICENSE-weights"),
         ]:
             shutil.copyfile(src, dest / name)
-        # Versioned ledgers were prepared specifically for release; copy only inventoried files.
-        qc = ROOT / "docs/dataset-curation"
-        for version, sha in evidence["curation_inventory_sha256"].items():
-            inventory = qc / version / "SHA256SUMS"
-            if digest(inventory) != sha:
-                raise ValueError(f"Changed {version} curation manifest")
-            target = dest / "dataset-curation" / version
-            target.mkdir(parents=True)
-            shutil.copyfile(inventory, target / "SHA256SUMS")
-            for line in inventory.read_text().splitlines():
-                expected_hash, filename = line.split(maxsplit=1)
-                if (
-                    Path(filename).name != filename
-                    or digest(qc / version / filename) != expected_hash
-                ):
-                    raise ValueError(f"Unexpected curation artifact {filename}")
-                shutil.copyfile(qc / version / filename, target / filename)
-        for name in ("rsna2026_alignment.md", "rsna2026_study_corrections.csv"):
-            shutil.copyfile(qc / name, dest / "dataset-curation" / name)
+        # The four remaining frozen cropper folds reproduce patient-held-out training inputs.
+        # Keep them outside the inference shard index so AutoModel only loads fold zero.
+        training = dest / "training"
+        training.mkdir()
+        for fold in range(1, 5):
+            filename = cropper_run / f"fold{fold}/final.pt"
+            if digest(filename) != evidence["training_cropper_sha256"][str(fold)]:
+                raise ValueError(f"Unexpected cropper fold {fold}")
+            checkpoint = torch.load(filename, weights_only=True, map_location="cpu")
+            if (checkpoint["fold"], checkpoint["epoch"]) != (fold, 6):
+                raise ValueError(f"Unexpected cropper state for fold {fold}")
+            save_file(
+                checkpoint["state_dict"],
+                training / f"cropper_fold{fold}.safetensors",
+                metadata={"format": "pt"},
+            )
         sources = [
             *[
                 SRC / name
@@ -231,7 +219,6 @@ def prepare(weights, output):
                     "ich_stack_geometry.py",
                 )
             ],
-            ROOT / "scripts/export_ich_rect_replay_metadata.py",
             HERE / "prepare_hf.py",
             HERE / "verify_hf.py",
             *sorted((HERE / "hf").glob("*.txt")),
@@ -253,7 +240,7 @@ def prepare(weights, output):
             dest / "release.json",
             dict(
                 repo_id=REPO,
-                status="prepared locally",
+                status="release",
                 components=entries,
                 pooling="mean slice logits, normalized LSE T=0.25, sigmoid",
                 anatomy_model="ianpan/total-classifier",
@@ -261,7 +248,7 @@ def prepare(weights, output):
                 source_base_commit=subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
                 ).strip(),
-                source_note="Working-tree source hashes identify the local implementation on top of this base.",
+                source_note="Source hashes and the Git revision identify the packaged implementation.",
                 source_sha256={str(p.relative_to(ROOT)): digest(p) for p in sources},
             ),
         )
@@ -288,5 +275,8 @@ if __name__ == "__main__":
         "runtime", type=Path, help="verified local four-weight runtime folder"
     )
     parser.add_argument("output", type=Path, help="new HF staging directory")
+    parser.add_argument(
+        "--cropper-run", type=Path, default=ROOT / "experiments/ich_head_crop_v1"
+    )
     args = parser.parse_args()
-    prepare(args.runtime.resolve(), args.output.resolve())
+    prepare(args.runtime.resolve(), args.output.resolve(), args.cropper_run)

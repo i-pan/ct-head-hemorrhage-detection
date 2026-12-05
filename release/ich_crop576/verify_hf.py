@@ -164,7 +164,7 @@ def verify(folder, cases, device):
         "ConvNeXt: strict load; backward through classification and decoder heads"
     )
     report["scope"] = (
-        "Local candidate, offline, against previously verified wheel outputs. Live Hub revision pending publication."
+        "Offline Hub-format verification against previously verified native DICOM outputs."
     )
     write_json(folder / "verification.json", report)
     write_inventory(folder)
