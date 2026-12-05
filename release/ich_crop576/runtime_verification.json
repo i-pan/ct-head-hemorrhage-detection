@@ -1,0 +1,36 @@
+{
+  "wheel_sha256": "74bf71649c57a302e8e4375f8928a3c3e959f6c88c231f17de6a98519ad16a87",
+  "environment": "Clean CPython 3.12.11 environment; installed wheel, PyTorch 2.6.0+cu124, RTX A6000, cached pinned TotalClassifier, network disabled for inference",
+  "cases": [
+    {
+      "case": "576x480 dual canvas",
+      "input_slices": 35,
+      "retained": 33,
+      "same_retained_sops": true,
+      "identical_crop_boxes": true,
+      "native_overlay_pairs": 33,
+      "max_absolute_series_probability_difference": 0.0005295512054919183,
+      "max_absolute_slice_probability_difference": 0.00101393461227417
+    },
+    {
+      "case": "576x576 dual canvas",
+      "input_slices": 33,
+      "retained": 32,
+      "same_retained_sops": true,
+      "identical_crop_boxes": true,
+      "native_overlay_pairs": 0,
+      "max_absolute_series_probability_difference": 0.0004534190731134702,
+      "max_absolute_slice_probability_difference": 0.0008797049522399902
+    },
+    {
+      "case": "overlapping stacks, all centers",
+      "input_slices": 36,
+      "retained": 36,
+      "same_retained_sops": true,
+      "identical_crop_boxes": true,
+      "native_overlay_pairs": 36,
+      "max_absolute_series_probability_difference": 0.0026409073236069447,
+      "max_absolute_slice_probability_difference": 0.0035780668258666992
+    }
+  ]
+}

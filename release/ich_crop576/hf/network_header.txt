@@ -1,0 +1,10 @@
+"""Stride-16 joint students. DecoderBlock derives from segmentation_models.pytorch (MIT)."""
+from functools import lru_cache, partial
+from types import SimpleNamespace
+from typing import Optional
+import timm
+import torch
+from torch import nn
+from torch.nn import functional as F
+from timm.layers import SelectAdaptivePool2d
+from timm.layers.pos_embed_rel import RelPosBias

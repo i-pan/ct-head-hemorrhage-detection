@@ -1,0 +1,367 @@
+{
+  "cohort": "Matched teacher-disjoint RSNA test series, all anatomy-eligible stacks",
+  "protocol": {
+    "pooling": "equal mean of final raw student slice logits; normalized LSE T=0.25 per class then sigmoid",
+    "calibration": "none",
+    "operating_point": "95% specificity on matched teacher-disjoint validation; frozen for test",
+    "comparison": "same series, each pipeline's native slice population and original binary labels",
+    "positive_burden": "fraction of retained anatomy-eligible all-centers slices labeled any-positive in the rectangular pipeline",
+    "uncertainty": "paired patient-cluster percentile bootstrap, 2000 draws, seed 88",
+    "limitation": "retrospective previously evaluated RSNA test; primary retains all anatomy-eligible stacks. Reference-label-selected V7 stack exclusions are a sensitivity analysis only."
+  },
+  "results": {
+    "rectangular": {
+      "series": 1410,
+      "patients": 981,
+      "slices": 46259,
+      "per_label": {
+        "epidural": {
+          "slice": {
+            "n": 46259,
+            "positives": 254,
+            "auc": 0.9599159026706272,
+            "brier": 0.004861929763425186,
+            "logloss": 0.02047823177600645,
+            "ece_10_equal_width": 0.0010217931231074867
+          },
+          "series": {
+            "n": 1410,
+            "positives": 25,
+            "auc": 0.9364620938628159,
+            "brier": 0.015982025024033942,
+            "logloss": 0.06100098557691758,
+            "ece_10_equal_width": 0.006142063442906077
+          }
+        },
+        "intraparenchymal": {
+          "slice": {
+            "n": 46259,
+            "positives": 2692,
+            "auc": 0.9876132314317948,
+            "brier": 0.01722640195456988,
+            "logloss": 0.062296680337695955,
+            "ece_10_equal_width": 0.006652169745600894
+          },
+          "series": {
+            "n": 1410,
+            "positives": 393,
+            "auc": 0.9741043482177036,
+            "brier": 0.05058894590230175,
+            "logloss": 0.180168314553969,
+            "ece_10_equal_width": 0.014834545926895627
+          }
+        },
+        "intraventricular": {
+          "slice": {
+            "n": 46259,
+            "positives": 2066,
+            "auc": 0.9930938544252638,
+            "brier": 0.010449926985360295,
+            "logloss": 0.0388041094417142,
+            "ece_10_equal_width": 0.0041230345548380455
+          },
+          "series": {
+            "n": 1410,
+            "positives": 295,
+            "auc": 0.98697879455803,
+            "brier": 0.03167709608909879,
+            "logloss": 0.1175726343583286,
+            "ece_10_equal_width": 0.019219320461558095
+          }
+        },
+        "subarachnoid": {
+          "slice": {
+            "n": 46259,
+            "positives": 2534,
+            "auc": 0.9675393132528545,
+            "brier": 0.02521046055324264,
+            "logloss": 0.08962828519326876,
+            "ece_10_equal_width": 0.0057013251762881465
+          },
+          "series": {
+            "n": 1410,
+            "positives": 280,
+            "auc": 0.9527212389380532,
+            "brier": 0.06442014297915215,
+            "logloss": 0.21677667623902963,
+            "ece_10_equal_width": 0.031062511282592114
+          }
+        },
+        "subdural": {
+          "slice": {
+            "n": 46259,
+            "positives": 3295,
+            "auc": 0.9672076025395295,
+            "brier": 0.030570413180994557,
+            "logloss": 0.10507786464479099,
+            "ece_10_equal_width": 0.007797871891022888
+          },
+          "series": {
+            "n": 1410,
+            "positives": 261,
+            "auc": 0.9554468486673402,
+            "brier": 0.061272413220156564,
+            "logloss": 0.2004833083203708,
+            "ece_10_equal_width": 0.025141488141743967
+          }
+        },
+        "any": {
+          "slice": {
+            "n": 46259,
+            "positives": 7582,
+            "auc": 0.9795878324760541,
+            "brier": 0.03741872576845616,
+            "logloss": 0.13161879479806066,
+            "ece_10_equal_width": 0.01343473058613207
+          },
+          "series": {
+            "n": 1410,
+            "positives": 623,
+            "auc": 0.9815970189740588,
+            "brier": 0.04704560367184548,
+            "logloss": 0.16890364700345056,
+            "ece_10_equal_width": 0.023712236393285117
+          }
+        }
+      },
+      "any_at_05": {
+        "threshold": 0.5,
+        "sensitivity": 0.9502407704654896,
+        "specificity": 0.9275730622617535,
+        "tp": 592,
+        "fn": 31,
+        "fp": 57,
+        "tn": 730
+      },
+      "validation_threshold_operating_point": {
+        "threshold": 0.27718660075593027,
+        "sensitivity": 0.9695024077046549,
+        "specificity": 0.8869123252858958,
+        "tp": 604,
+        "fn": 19,
+        "fp": 89,
+        "tn": 698
+      },
+      "positive_burden": {
+        "(0, 0.1]": {
+          "n": 64,
+          "hits": 54,
+          "sensitivity": 0.84375
+        },
+        "(0.1, 0.25]": {
+          "n": 147,
+          "hits": 144,
+          "sensitivity": 0.9795918367346939
+        },
+        "(0.25, 0.5]": {
+          "n": 229,
+          "hits": 223,
+          "sensitivity": 0.9737991266375546
+        },
+        "(0.5, 1.0]": {
+          "n": 183,
+          "hits": 183,
+          "sensitivity": 1.0
+        }
+      }
+    },
+    "alt": {
+      "series": 1410,
+      "patients": 981,
+      "slices": 48972,
+      "per_label": {
+        "epidural": {
+          "slice": {
+            "n": 48972,
+            "positives": 258,
+            "auc": 0.956383016136265,
+            "brier": 0.004701278560429414,
+            "logloss": 0.02005940737711393,
+            "ece_10_equal_width": 0.0014980903766833127
+          },
+          "series": {
+            "n": 1410,
+            "positives": 25,
+            "auc": 0.9339783393501805,
+            "brier": 0.016076464704650018,
+            "logloss": 0.061625709220290585,
+            "ece_10_equal_width": 0.009034872258866865
+          }
+        },
+        "intraparenchymal": {
+          "slice": {
+            "n": 48972,
+            "positives": 2693,
+            "auc": 0.98846143757778,
+            "brier": 0.0157943951310055,
+            "logloss": 0.0570914649163213,
+            "ece_10_equal_width": 0.00594827119232879
+          },
+          "series": {
+            "n": 1410,
+            "positives": 393,
+            "auc": 0.9734663394056758,
+            "brier": 0.05139523993171781,
+            "logloss": 0.18221678704296757,
+            "ece_10_equal_width": 0.01622161489317784
+          }
+        },
+        "intraventricular": {
+          "slice": {
+            "n": 48972,
+            "positives": 2067,
+            "auc": 0.9938387234137576,
+            "brier": 0.009829517332717233,
+            "logloss": 0.03604131266712427,
+            "ece_10_equal_width": 0.003887249913779197
+          },
+          "series": {
+            "n": 1410,
+            "positives": 295,
+            "auc": 0.9875442730105647,
+            "brier": 0.03072319982706469,
+            "logloss": 0.11268681307547543,
+            "ece_10_equal_width": 0.014135116176798147
+          }
+        },
+        "subarachnoid": {
+          "slice": {
+            "n": 48972,
+            "positives": 2549,
+            "auc": 0.9702579923557089,
+            "brier": 0.023841817585062482,
+            "logloss": 0.0842024162709132,
+            "ece_10_equal_width": 0.0059851266915226945
+          },
+          "series": {
+            "n": 1410,
+            "positives": 280,
+            "auc": 0.9530246523388116,
+            "brier": 0.06387677514443574,
+            "logloss": 0.21548325146608988,
+            "ece_10_equal_width": 0.02589250041994995
+          }
+        },
+        "subdural": {
+          "slice": {
+            "n": 48972,
+            "positives": 3303,
+            "auc": 0.9703862695029798,
+            "brier": 0.028742154573209874,
+            "logloss": 0.09868804655969994,
+            "ece_10_equal_width": 0.007795398801038737
+          },
+          "series": {
+            "n": 1410,
+            "positives": 261,
+            "auc": 0.9572641877494673,
+            "brier": 0.060484456311943866,
+            "logloss": 0.19636427994224495,
+            "ece_10_equal_width": 0.01838643563549257
+          }
+        },
+        "any": {
+          "slice": {
+            "n": 48972,
+            "positives": 7601,
+            "auc": 0.9813033268284349,
+            "brier": 0.03561633089228291,
+            "logloss": 0.12407764031500523,
+            "ece_10_equal_width": 0.014176561876495214
+          },
+          "series": {
+            "n": 1410,
+            "positives": 623,
+            "auc": 0.9814991199283705,
+            "brier": 0.04882790092273284,
+            "logloss": 0.1741750733307488,
+            "ece_10_equal_width": 0.02509131762668327
+          }
+        }
+      },
+      "any_at_05": {
+        "threshold": 0.5,
+        "sensitivity": 0.9518459069020867,
+        "specificity": 0.9186785260482846,
+        "tp": 593,
+        "fn": 30,
+        "fp": 64,
+        "tn": 723
+      },
+      "validation_threshold_operating_point": {
+        "threshold": 0.35147463541975016,
+        "sensitivity": 0.9646869983948636,
+        "specificity": 0.8919949174078781,
+        "tp": 601,
+        "fn": 22,
+        "fp": 85,
+        "tn": 702
+      },
+      "positive_burden": {
+        "(0, 0.1]": {
+          "n": 64,
+          "hits": 54,
+          "sensitivity": 0.84375
+        },
+        "(0.1, 0.25]": {
+          "n": 147,
+          "hits": 141,
+          "sensitivity": 0.9591836734693877
+        },
+        "(0.25, 0.5]": {
+          "n": 229,
+          "hits": 223,
+          "sensitivity": 0.9737991266375546
+        },
+        "(0.5, 1.0]": {
+          "n": 183,
+          "hits": 183,
+          "sensitivity": 1.0
+        }
+      }
+    }
+  },
+  "paired_any_delta_95ci": {
+    "auc": [
+      -0.0014547416989413003,
+      0.0017301472280109797
+    ],
+    "brier": [
+      -0.004588686823005174,
+      0.0006117135743995466
+    ],
+    "logloss": [
+      -0.013918063862629499,
+      0.0023682904429069966
+    ]
+  },
+  "test_prediction_inputs": {
+    "split_sha256": "fe22bb631a3e7939ee5299f8191c6a085c1f10592a872729c9c45358fa9afc27",
+    "crop_sha256": "8fbfa1d46f0fb77085c7b0da63556f2b618b581bbe59010b499450cf09f85d8a",
+    "donor_sha256": "fe94493355234d9039161c76198cf1f1735a976bbaa2e824a227b20ccf06fa35",
+    "logits_sha256": "165005bf61b20745611a12f98da24563bfc10cb52357bfd1562b4343304d8590",
+    "manifest_sha256": "a0362639bdd25c1d532969dcb69af67f8cda238eb4e9414aa17d19799cb8a21d",
+    "final_checkpoints": {
+      "convnext": "a09b6615620de959cc4f274fb378b70c125394a59e89c2b0c00ff80e2ce91960",
+      "coatnet": "c4f372c07d2459c57ebdee7d8f46a4f9fc360ab60de26ca50acf8a15478b8161",
+      "maxxvitv2": "40a9e874749d48ee32778cee939025ec209b575b953e47210e33100680db01dc"
+    },
+    "all_centers_correction": {
+      "split_sha256": "545cddbe9399688f8d67245acd01c9c3581d46a61be5da6b1f1e133ed41d3d19",
+      "logits_sha256": "de7b49d91853296296cd8c07448b08ae48ece09b6d6736ca581bd6b6d6009222",
+      "manifest_sha256": "e43fa2ff822bfa111c6f44318963806d4f394e7d5ec5812b3cbb2df84af99f56"
+    }
+  },
+  "published_alt_weights_revision": "af3fea32c9093495e39beccb727136e33afed767",
+  "historical_teacher_manifest_sha256": "921d486aeeec39ef8161e0d329a3ed5f2e4fc5aedbf41367225b279523f13e5e",
+  "fold0_final_cropper_sha256": "ff1181d9c71f816b4376fd3e8437434b2e3dfef81ee740b89e1499ed9877326d",
+  "curation_inventory_sha256": {
+    "v1": "d9e147ad4ef676ffb364aab6b5005201cbeeeef095018fe29cd0e538ecd4bb02",
+    "v2": "0974c269e845d2531195758bc9aa40b7a7b83e252ceccaf88ac36483a5ee33d1",
+    "v3": "d2292394019bc982015c933043674049dc4d9cae75056e0f3a33f9d32c1c3147",
+    "v4": "b284494d2165a32d8e9767557e47d478e4e035f9d7207e6f520e16135b547920",
+    "v5": "4a4e911757052a751cba590532d8e2f4887a81faf9a8dfbe2008f63f69ab29d9",
+    "v6": "fdfe9dad9e9a0854d64c2b2d6c5743cd403e7857b17fa3b8dab23939e1f4b1e6",
+    "v7": "9751f7d991877f3c28f44380235b4b34cc97793c3c31ac97c3321de25d05e148"
+  }
+}

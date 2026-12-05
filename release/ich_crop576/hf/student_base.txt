@@ -1,0 +1,15 @@
+class BaseNet(nn.Module):
+    """Shared slice classifier before the stride modifications and decoder are applied."""
+    def __init__(self, cfg, create_model):
+        super().__init__()
+        self.cfg = cfg
+        options = {"img_size": (576, 576)} if cfg.backbone_img_size else {}
+        self.backbone = create_model(cfg.backbone, pretrained=False, num_classes=0,
+                                     global_pool="", in_chans=9, **options)
+        self.feature_dim = self.backbone.num_features
+        self.pooling = SelectAdaptivePool2d(pool_type="avg", flatten=True)
+        self.dropout = nn.Dropout(cfg.dropout)
+        self.linear = nn.Linear(self.feature_dim, cfg.num_classes)
+
+    def normalize(self, x):
+        return normalize_input(x, self.cfg)

@@ -1,0 +1,12 @@
+def build_student(family):
+    backbones = {"convnext": "convnext_tiny.fb_in1k", "coatnet": "coatnet_0_rw_224.sw_in1k",
+                 "maxxvitv2": "maxxvitv2_nano_rw_256.sw_in1k"}
+    cfg = Config(backbone=backbones[family], pretrained=False, num_input_channels=9,
+                 num_classes=6, pool="avg", pool_params=None, dropout=0.2, normalization="linear",
+                 normalization_params=dict(input_min=0.,input_max=1.,output_min=-1.,output_max=1.),
+                 backbone_img_size=family != "convnext", image_height=576, image_width=576,
+                 logit_output_stride=16, rectangular_attention=family == "coatnet",
+                 maxxvit_grid_size=(9, 6), label_columns=["epidural","intraparenchymal","intraventricular",
+                 "subarachnoid","subdural","any"], segmentation_loss_weight=0.5, spatial_loss_weight=0.5,
+                 auxiliary_outside_roi_weight=0.25)
+    return Net(cfg)
