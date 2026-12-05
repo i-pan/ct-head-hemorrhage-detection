@@ -1,13 +1,20 @@
 """Stride-16 classification with binary decoder and spatial any-logit supervision."""
 
 from importlib import import_module
+import torch
 from torch import nn
 from torch.nn import functional as F
 from skp.models.segmentation.decoders.unet import DecoderBlock
 
 
 def auxiliary_losses(
-    segmentation, logit_map, target, valid=None, roi=None, positive=None, outside_weight=0.0
+    segmentation,
+    logit_map,
+    target,
+    valid=None,
+    roi=None,
+    positive=None,
+    outside_weight=0.0,
 ):
     if valid is not None:
         if not valid.any():
@@ -22,31 +29,53 @@ def auxiliary_losses(
             roi = roi[valid]
         if positive is not None:
             positive = positive[valid]
+    stats = auxiliary_sums(
+        segmentation, logit_map, target, roi, positive, outside_weight
+    )
+    return reduce_auxiliary_sums(stats)
+
+
+def auxiliary_sums(segmentation, logit_map, target, roi, positive, outside_weight):
+    """Additive terms preserve batch Dice and pixel normalization across canvases."""
     target = target.float()
     segmentation = segmentation.float()
-    if roi is None:
-        roi = target.new_ones(target.shape)
-    roi = roi.float()
+    roi = torch.ones_like(target) if roi is None else roi.float()
     if not 0 <= outside_weight <= 1:
         raise ValueError("outside_weight must be in [0, 1]")
     weights = roi + outside_weight * (1 - roi)
-    bce = (
-        F.binary_cross_entropy_with_logits(segmentation, target, reduction="none") * weights
-    ).sum() / weights.sum().clamp_min(1)
+    bce = F.binary_cross_entropy_with_logits(segmentation, target, reduction="none")
     probability = segmentation.sigmoid()
-    dice_roi = weights if positive is None else weights * positive[:, None, None, None].to(weights)
-    dice = 1 - (2 * (probability * target * dice_roi).sum() + 1e-5) / (
-        (probability * dice_roi).sum() + (target * dice_roi).sum() + 1e-5
+    dice_roi = (
+        weights
+        if positive is None
+        else weights * positive[:, None, None, None].to(weights)
     )
     coarse = F.adaptive_max_pool2d(
         target * (roi if outside_weight == 0 else 1), logit_map.shape[-2:]
     )
     coarse_roi = F.adaptive_max_pool2d(weights, logit_map.shape[-2:])
-    spatial = (
-        F.binary_cross_entropy_with_logits(logit_map.float(), coarse, reduction="none")
-        * coarse_roi
-    ).sum() / coarse_roi.sum().clamp_min(1)
-    return bce, dice, spatial
+    spatial = F.binary_cross_entropy_with_logits(
+        logit_map.float(), coarse, reduction="none"
+    )
+    return torch.stack(
+        [
+            (bce * weights).sum(),
+            weights.sum(),
+            (probability * target * dice_roi).sum(),
+            (probability * dice_roi).sum() + (target * dice_roi).sum(),
+            (spatial * coarse_roi).sum(),
+            coarse_roi.sum(),
+        ]
+    )
+
+
+def reduce_auxiliary_sums(stats):
+    bce, pixels, overlap, mass, spatial, cells = stats.unbind()
+    return (
+        bce / pixels.clamp_min(1),
+        1 - (2 * overlap + 1e-5) / (mass + 1e-5),
+        spatial / cells.clamp_min(1),
+    )
 
 
 class Net(nn.Module):
@@ -92,7 +121,7 @@ class Net(nn.Module):
             features = self.backbone.forward_head(last)
         else:
             features = self.backbone(x)
-        assert features.shape[-2:] == (32, 32)
+        assert features.shape[-2:] == (x.shape[-2] // 16, x.shape[-1] // 16)
         dropped = F.dropout2d(features, p=self.dropout.p, training=self.training)
         logit_map = self.linear(dropped.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
         out = {"logits": logit_map.flatten(2).max(-1).values}

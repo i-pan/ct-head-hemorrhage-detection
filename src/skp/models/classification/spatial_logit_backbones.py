@@ -5,6 +5,7 @@ import torch
 import torch.nn.functional as F
 import timm
 from timm.layers.pos_embed_rel import RelPosBias
+from skp.models.classification.coatnet_rect_attention import RectangularAttention
 from skp.models.classification.net2d import Net as BaseNet
 
 
@@ -13,13 +14,25 @@ class Net(BaseNet):
         if cfg.logit_output_stride != 16:
             raise ValueError("This ablation requires output stride 16")
         coat = cfg.backbone == "coatnet_0_rw_224.sw_in1k"
-        if not coat and cfg.backbone not in (
+        maxxvit = cfg.backbone == "maxxvitv2_nano_rw_256.sw_in1k"
+        if not (coat or maxxvit) and cfg.backbone not in (
             "convnext_tiny.fb_in1k",
             "tf_efficientnetv2_m.in1k",
         ):
             raise ValueError(cfg.backbone)
 
         def create(name, **kwargs):
+            if maxxvit:
+                if (cfg.image_height, cfg.image_width) != (576, 576):
+                    raise ValueError("Expected a 576 square MaxxViT-V2 head crop")
+                grid = cfg.get("maxxvit_grid_size", (9, 9))
+                kwargs.update(transformer_grid_size=grid, transformer_window_size=grid)
+                backbone = timm.create_model(name, **kwargs)
+                block = backbone.stages[-1].blocks[0].conv
+                assert block.conv_dw.stride == (2, 2) and block.shortcut.pool.stride == 2
+                block.conv_dw.stride = (1, 1)
+                block.shortcut.pool = torch.nn.Identity()
+                return backbone
             if not coat:
                 kwargs["output_stride"] = 16
             return timm.create_model(name, **kwargs)
@@ -43,22 +56,28 @@ class Net(BaseNet):
             )
             for block in self.backbone.stages[-1].blocks:
                 old = block.attn.rel_pos
-                assert old.window_size == (16, 16) and old.prefix_tokens == 0
+                h, w = old.window_size
+                assert (h * 32, w * 32) == (cfg.image_height, cfg.image_width) and old.prefix_tokens == 0
                 new = RelPosBias(
-                    window_size=(32, 32),
+                    window_size=(2 * h, 2 * w),
                     num_heads=old.relative_position_bias_table.shape[1],
                 )
                 table = old.relative_position_bias_table.detach().T.reshape(
-                    1, -1, 31, 31
+                    1, -1, 2 * h - 1, 2 * w - 1
                 )
                 resized = F.interpolate(
-                    table, size=(63, 63), mode="bicubic", align_corners=False
+                    table, size=(4 * h - 1, 4 * w - 1), mode="bicubic", align_corners=False
                 )
                 with torch.no_grad():
                     new.relative_position_bias_table.copy_(
-                        resized.reshape(-1, 63 * 63).T
+                        resized.flatten(2).squeeze(0).T
                     )
                 block.attn.rel_pos = new
+            if cfg.get("rectangular_attention", False):
+                for stage in self.backbone.stages:
+                    for block in stage.blocks:
+                        if hasattr(block, "attn"):
+                            block.attn = RectangularAttention(block.attn)
 
     def forward(self, batch, return_loss=False, return_features=False):
         features = self.backbone(self.normalize(batch["x"]))

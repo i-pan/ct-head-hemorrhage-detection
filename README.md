@@ -4,6 +4,8 @@ For this repository’s hemorrhage experiments, start with [ICH_PIPELINE.md](doc
 It covers data acquisition, teacher-safe splits, the ROI-weight-0.25 three-backbone
 recipe, and LSE evaluation. The [prior published MaxViT/BiGRU/DeepLab training route](docs/ICH_LEGACY_PIPELINE.md) is supported separately.
 
+The [Crop576 ensemble reproduction guide](docs/ICH_CROP576.md) covers the rectangular classifiers, BHSD teachers, joint students and teacher-disjoint evaluation.
+
 # SKPv2
 
 SKPv2 is a personal deep learning experiment framework for rapid prototyping.

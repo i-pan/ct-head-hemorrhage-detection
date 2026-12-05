@@ -9,10 +9,13 @@ Change the positive-bin probability with --positive-probability 0.75.
 import argparse
 from datetime import datetime, timezone
 import json
+import hashlib
+import pickle
 import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = "rsna_ich_maxvit_tiny_series_sampling"
@@ -25,9 +28,17 @@ def main():
     parser.add_argument("--positive-probability", type=float, default=0.5)
     parser.add_argument("--validation-every", type=int, default=5)
     parser.add_argument("--tag", default="20261107")
+    parser.add_argument("--after-queue", type=Path, help="Wait for this existing queue to finish training and exports")
+    parser.add_argument("--after-result", type=Path, help="Also wait for the preceding queue's post-training result file")
     parser.add_argument("--export-only", type=Path)
     args = parser.parse_args()
+    if args.after_result and not args.after_queue:
+        parser.error("--after-result requires --after-queue")
     if args.export_only:
+        saved_config = args.export_only / "config.pkl"
+        if saved_config.is_file() and "ICH_SPLITS" not in os.environ:
+            with saved_config.open("rb") as stream:
+                os.environ["ICH_SPLITS"] = pickle.load(stream)["annotations_file"]
         from export_ich_checkpoint_predictions import export_both
 
         inference_args = argparse.Namespace(
@@ -48,9 +59,20 @@ def main():
         PYTHONUNBUFFERED="1",
         NCCL_SOCKET_IFNAME="lo",
         CUDA_VISIBLE_DEVICES="0,1",
+        # Avoid kernel compaction stalls when workers allocate 512x512 CT batches.
+        NUMPY_MADVISE_HUGEPAGE="0",
         OMP_NUM_THREADS="4",
         MKL_NUM_THREADS="4",
     )
+    # The rectangular recipe sets its V7 split explicitly. Older configs keep their defaults.
+    split_source = {}
+    if env.get("ICH_SPLITS"):
+        split_file = Path(env["ICH_SPLITS"]).resolve()
+        with split_file.open("rb") as stream:
+            split_source = dict(
+                annotations_file=str(split_file),
+                annotations_sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
+            )
     records = []
     for epochs in args.epochs:
         name = f"series_e{epochs:03d}_p{args.positive_probability:g}_seed88_{args.tag}"
@@ -86,6 +108,7 @@ def main():
                 run_dir=str(run_dir),
                 command=command,
                 positive_bin_probability=args.positive_probability,
+                **split_source,
                 status="queued",
             )
         )
@@ -95,7 +118,27 @@ def main():
         tmp.write_text(json.dumps(records, indent=2))
         tmp.replace(out / "queue.json")
 
+    if args.after_queue:
+        if not args.after_queue.is_file() or args.after_queue.resolve() == (out / "queue.json").resolve():
+            parser.error("--after-queue requires a distinct existing queue.json")
+        for record in records:
+            record["after_queue"] = str(args.after_queue.resolve())
+            if args.after_result:
+                record["after_result"] = str(args.after_result.resolve())
     save()
+    if args.after_queue:
+        print(f"Waiting for {args.after_queue} to complete", flush=True)
+        while True:
+            predecessor = json.loads(args.after_queue.read_text())
+            if predecessor and all(job["status"] == "complete" for job in predecessor):
+                if args.after_result is None or args.after_result.is_file():
+                    break
+            if not predecessor or any(job["status"] not in {"queued", "training", "exporting_validation", "complete"} for job in predecessor):
+                for record in records:
+                    record.update(status="blocked", error="Preceding queue did not complete")
+                save()
+                raise RuntimeError(f"Preceding queue did not complete: {args.after_queue}")
+            time.sleep(30)
     for record in records:
         record.update(
             status="training", started_utc=datetime.now(timezone.utc).isoformat()

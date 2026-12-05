@@ -112,6 +112,15 @@ class Dataset(TorchDataset):
         if df.empty:
             raise ValueError(f"No rows selected for mode={mode!r}.")
 
+        self.loss_columns = self.label_columns
+        if mode == "train" and any(c.startswith("train_target_") for c in df):
+            self.loss_columns = [f"train_target_{c}" for c in self.label_columns]
+            for original, target in zip(self.label_columns, self.loss_columns):
+                values = df[target].fillna(df[original])
+                if not values.isin([0, 0.5, 1]).all():
+                    raise ValueError(f"Invalid reconciled target in {target}")
+                df[target] = values.astype(np.float32)
+
         self.df = df
         self.series_index = {
             series_uid: idx
@@ -168,11 +177,23 @@ class Dataset(TorchDataset):
                 f"Missing rescale values for {int(missing_rescale.sum())} slices."
             )
 
-        df = df.sort_values(
-            ["patient_id", "study_id", "series_id", "slice_sort_key", "filename"]
-        ).reset_index(drop=True)
-        df["prev_slice_path"] = df.groupby("series_uid")["slice_path"].shift(1)
-        df["next_slice_path"] = df.groupby("series_uid")["slice_path"].shift(-1)
+        sort = ["patient_id", "study_id", "series_id"]
+        context = ["series_uid"]
+        if "context_stack" in df or "stack_position" in df:
+            if not {"context_stack", "stack_position"} <= set(df):
+                raise ValueError("Both stack membership and position are required")
+            keys = ["series_uid", "context_stack", "stack_position"]
+            mapped = df.context_stack.gt(0)
+            if (df[keys].isna().any().any() or df.context_stack.lt(0).any()
+                    or not df.stack_position.gt(0).equals(mapped)
+                    or df.loc[mapped].duplicated(keys).any()):
+                raise ValueError("Invalid stack ordering in the curation manifest")
+            sort.extend(["context_stack", "stack_position"])
+            context.append("context_stack")
+        df = df.sort_values([*sort, "slice_sort_key", "filename"]).reset_index(drop=True)
+        neighbors = df.groupby(context, sort=False)["slice_path"]
+        df["prev_slice_path"] = neighbors.shift(1)
+        df["next_slice_path"] = neighbors.shift(-1)
         return df
 
     def _filter_mode(self, df: pd.DataFrame, mode: str) -> pd.DataFrame:
@@ -201,6 +222,13 @@ class Dataset(TorchDataset):
         if not isinstance(relative_path, str) or relative_path == "":
             return np.zeros((len(self.windows), *self.image_size), dtype=np.float32)
 
+        return self._window_hu(
+            self._load_hu(relative_path, slope=slope, intercept=intercept)
+        )
+
+    def _load_hu(
+        self, relative_path: str, *, slope: float, intercept: float
+    ) -> np.ndarray:
         path = Path(self.cfg.data_dir) / relative_path
         image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
         if image is None:
@@ -225,6 +253,9 @@ class Dataset(TorchDataset):
         hu = image.astype(np.float32)
         hu *= float(slope)
         hu += float(intercept)
+        return hu
+
+    def _window_hu(self, hu: np.ndarray) -> np.ndarray:
         windowed = np.clip(
             hu[None],
             self.window_lowers[:, None, None],
@@ -233,6 +264,14 @@ class Dataset(TorchDataset):
         windowed -= self.window_lowers[:, None, None]
         windowed /= self.window_widths[:, None, None] + 1e-6
         return windowed
+
+    def _load_triplet(self, row: pd.Series) -> list[np.ndarray]:
+        return [
+            self._load_windowed_slice(
+                path, slope=row.rescale_slope, intercept=row.rescale_intercept
+            )
+            for path in (row.prev_slice_path, row.slice_path, row.next_slice_path)
+        ]
 
     def _apply_random_flips(self, x: np.ndarray) -> np.ndarray:
         if x.ndim == 4 and self.depth_flip_p and np.random.random() < self.depth_flip_p:
@@ -244,7 +283,9 @@ class Dataset(TorchDataset):
         return x
 
     def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
-        row = self.df.iloc[index]
+        return self._make_sample(index, self.df.iloc[index])
+
+    def _make_sample(self, index, row, triplet=None):
         if self.depth == 1:
             x = self._load_windowed_slice(
                 row.slice_path,
@@ -257,23 +298,7 @@ class Dataset(TorchDataset):
             x = self._apply_random_flips(x)
             x = x.transpose(2, 0, 1)  # C, H, W
         else:
-            slices = [
-                self._load_windowed_slice(
-                    row.prev_slice_path,
-                    slope=row.rescale_slope,
-                    intercept=row.rescale_intercept,
-                ),
-                self._load_windowed_slice(
-                    row.slice_path,
-                    slope=row.rescale_slope,
-                    intercept=row.rescale_intercept,
-                ),
-                self._load_windowed_slice(
-                    row.next_slice_path,
-                    slope=row.rescale_slope,
-                    intercept=row.rescale_intercept,
-                ),
-            ]
+            slices = self._load_triplet(row) if triplet is None else triplet
             x = np.stack(slices, axis=0)  # D, C, H, W
             x = rearrange(x, "d c h w -> h w (d c)")
             if self.transforms is not None:
@@ -289,7 +314,7 @@ class Dataset(TorchDataset):
                 x = x.transpose(3, 2, 0, 1)
         x = np.ascontiguousarray(x)
 
-        y = row[self.label_columns].to_numpy(dtype=np.float32)
+        y = row[self.loss_columns].to_numpy(dtype=np.float32)
         series_uid = row.series_uid
         return {
             "x": torch.from_numpy(x).float(),
