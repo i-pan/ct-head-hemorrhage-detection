@@ -149,8 +149,12 @@ def main():
     assert start == len(manifest)
     probability.flush()
     maps.flush()
+    save_results(dest, manifest, counts, points, np.concatenate(logits), metadata)
+
+
+def save_results(dest, manifest, counts, points, logits, metadata):
     np.save(dest / "counts.npy", counts)
-    np.save(dest / "classification_logits.npy", np.concatenate(logits))
+    np.save(dest / "classification_logits.npy", logits)
     pts = pd.concat(
         [
             manifest[["series_uid", "slice_index", "fold"]].reset_index(drop=True),
