@@ -64,19 +64,15 @@ def main():
         OMP_NUM_THREADS="4",
         MKL_NUM_THREADS="4",
     )
-    env.setdefault("ICH_SPLITS", str(ROOT / "data/folds/rsna_ich_fixed_val_v6.csv"))
-    if args.config == "rsna_ich_convnext_tiny_s16_interp_context":
-        interpolation = {
-            "rsna_ich_fixed_val_stacks_v2.csv": "rsna_ich_interp5mm_stacks_v2.parquet",
-            "rsna_ich_fixed_val_v6.csv": "rsna_ich_interp5mm_v6.parquet",
-            "rsna_ich_fixed_val_v5.csv": "rsna_ich_interp5mm_v5.parquet",
-            "rsna_ich_fixed_val_v4.csv": "rsna_ich_interp5mm_v4.parquet",
-            "rsna_ich_fixed_val_v3.csv": "rsna_ich_interp5mm_v3.parquet",
-        }.get(Path(env["ICH_SPLITS"]).name)
-        if interpolation:
-            env.setdefault("ICH_INTERPOLATION_MANIFEST", str(ROOT / "data/folds" / interpolation))
-    with open(env["ICH_SPLITS"], "rb") as stream:
-        split_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    # The rectangular recipe sets its V7 split explicitly. Older configs keep their defaults.
+    split_source = {}
+    if env.get("ICH_SPLITS"):
+        split_file = Path(env["ICH_SPLITS"]).resolve()
+        with split_file.open("rb") as stream:
+            split_source = dict(
+                annotations_file=str(split_file),
+                annotations_sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
+            )
     records = []
     for epochs in args.epochs:
         name = f"series_e{epochs:03d}_p{args.positive_probability:g}_seed88_{args.tag}"
@@ -112,8 +108,7 @@ def main():
                 run_dir=str(run_dir),
                 command=command,
                 positive_bin_probability=args.positive_probability,
-                annotations_file=env["ICH_SPLITS"],
-                annotations_sha256=split_digest,
+                **split_source,
                 status="queued",
             )
         )
